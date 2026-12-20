@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.json.JSONArray
@@ -77,6 +78,19 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
                 JSONObject(text)
             } finally { connection.disconnect() }
         }
+
+    LaunchedEffect(baseUrl, token) {
+        if (token.isNotBlank()) {
+            while (true) {
+                try {
+                    val result = request("/api/control/alerts")
+                    val array = result.optJSONArray("alerts") ?: JSONArray()
+                    alerts = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                } catch (_: Exception) { }
+                delay(15000)
+            }
+        }
+    }
 
     fun runAction(block: suspend () -> Unit) {
         if (busy) return
