@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -46,6 +47,7 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
     var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
     var online by remember { mutableStateOf<String?>(null) }
     var monitoring by remember { mutableStateOf<Boolean?>(null) }
+    var alerts by remember { mutableStateOf(listOf<JSONObject>()) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Укажи адрес Guardian и ключ доступа") }
     var showCommands by remember { mutableStateOf(false) }
@@ -154,6 +156,59 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
                     }
                 }
 
+                Text("ОПОВЕЩЕНИЯ", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("События Guardian", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Text("${alerts.count { it.optString("decision") == "pending" }} новых", color = Accent, fontSize = 12.sp)
+                        }
+                        OutlinedButton(onClick = { runAction {
+                            val result = request("/api/control/alerts")
+                            val array = result.optJSONArray("alerts") ?: JSONArray()
+                            alerts = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                            message = "Оповещения обновлены"
+                        } }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Rounded.Notifications, null); Spacer(Modifier.width(8.dp)); Text("Обновить оповещения")
+                        }
+                        if (alerts.isEmpty()) {
+                            Text("Пока нет событий. Новые оповещения появятся здесь.", color = Muted, fontSize = 12.sp)
+                        } else {
+                            alerts.forEach { alert ->
+                                HorizontalDivider(color = Color.White.copy(alpha = .08f))
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(alert.optString("title"), style = MaterialTheme.typography.titleSmall)
+                                    Text(alert.optString("details"), color = Muted, fontSize = 12.sp)
+                                    val decision = alert.optString("decision", "pending")
+                                    if (decision == "pending") {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(onClick = {
+                                                runAction {
+                                                    request("/api/control/alerts/decision", "POST", JSONObject().put("id", alert.optString("id")).put("decision", "accept"))
+                                                    val refreshed = request("/api/control/alerts")
+                                                    val array = refreshed.optJSONArray("alerts") ?: JSONArray()
+                                                    alerts = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                                                    message = "Оповещение принято к сведению"
+                                                }
+                                            }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Принять") }
+                                            OutlinedButton(onClick = {
+                                                runAction {
+                                                    request("/api/control/alerts/decision", "POST", JSONObject().put("id", alert.optString("id")).put("decision", "reject"))
+                                                    val refreshed = request("/api/control/alerts")
+                                                    val array = refreshed.optJSONArray("alerts") ?: JSONArray()
+                                                    alerts = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                                                    message = "Оповещение отклонено"
+                                                }
+                                            }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Отклонить") }
+                                        }
+                                    } else {
+                                        Text(if (decision == "accept") "Принято" else "Отклонено", color = Muted, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 Text("БЫСТРЫЕ ДЕЙСТВИЯ", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
