@@ -1,0 +1,178 @@
+package dev.dimonix.guardiancontrol
+
+import android.content.Context
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+private val Bg = Color(0xFF10131A)
+private val Panel = Color(0xFF1B202B)
+private val Accent = Color(0xFFB7C7FF)
+private val Muted = Color(0xFFAAB2C2)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("guardian", Context.MODE_PRIVATE)
+        setContent { GuardianScreen(prefs) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GuardianScreen(prefs: android.content.SharedPreferences) {
+    var baseUrl by remember { mutableStateOf(prefs.getString("url", "") ?: "") }
+    var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
+    var online by remember { mutableStateOf<String?>(null) }
+    var monitoring by remember { mutableStateOf<Boolean?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("Укажи адрес Guardian и ключ доступа") }
+    val scope = rememberCoroutineScope()
+
+    suspend fun request(path: String, method: String = "GET", body: JSONObject? = null): JSONObject =
+        withContext(Dispatchers.IO) {
+            val root = baseUrl.trim().trimEnd('/')
+            require(root.startsWith("https://")) { "Нужен HTTPS-адрес Railway" }
+            require(token.isNotBlank()) { "Введи ключ доступа" }
+            val connection = (URL(root + path).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = 10000
+                readTimeout = 10000
+                setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("Content-Type", "application/json")
+                if (body != null) {
+                    doOutput = true
+                    outputStream.use { it.write(body.toString().toByteArray()) }
+                }
+            }
+            try {
+                val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
+                val text = stream.bufferedReader().use { it.readText() }
+                if (connection.responseCode !in 200..299) error("HTTP ${connection.responseCode}: $text")
+                JSONObject(text)
+            } finally { connection.disconnect() }
+        }
+
+    fun runAction(block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        prefs.edit().putString("url", baseUrl.trim()).putString("token", token).apply()
+        scope.launch {
+            try { block() } catch (e: Exception) { message = e.message ?: "Не удалось выполнить запрос" }
+            finally { busy = false }
+        }
+    }
+
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Accent, background = Bg, surface = Panel,
+            onPrimary = Color(0xFF18213A), onBackground = Color.White,
+            onSurface = Color.White
+        )
+    ) {
+        Scaffold(containerColor = Bg, topBar = {
+            TopAppBar(
+                title = { Column {
+                    Text("Chatly Guardian", fontSize = 21.sp)
+                    Text("CONTROL CENTER", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+                } },
+                navigationIcon = { Icon(Icons.Rounded.Shield, null, tint = Accent, modifier = Modifier.padding(start = 16.dp).size(28.dp)) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Bg)
+            )
+        }) { padding ->
+            Column(
+                Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Hub, null, tint = Accent)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Состояние Guardian", style = MaterialTheme.typography.titleMedium)
+                            Spacer(Modifier.weight(1f))
+                            Surface(color = if (online == "online") Color(0xFF174B39) else Color(0xFF343947), shape = RoundedCornerShape(30.dp)) {
+                                Text(online?.uppercase() ?: "НЕ ПРОВЕРЕНО", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 10.sp)
+                            }
+                        }
+                        Text(if (monitoring == true) "Наблюдение за игроками включено" else if (monitoring == false) "Наблюдение выключено" else "Подключись, чтобы получить статус", color = Muted)
+                        Button(onClick = { runAction {
+                            val result = request("/api/control/status")
+                            online = result.optString("state", "unknown")
+                            monitoring = result.optBoolean("monitoring")
+                            message = "Статус обновлён"
+                        } }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Rounded.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Обновить статус")
+                        }
+                    }
+                }
+
+                Text("УПРАВЛЕНИЕ ПРОВЕРКОЙ", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Наблюдение Guardian", style = MaterialTheme.typography.titleMedium)
+                                Text("Сигналы о необычных перемещениях", color = Muted, fontSize = 12.sp)
+                            }
+                            Switch(
+                                checked = monitoring == true,
+                                onCheckedChange = { enabled ->
+                                    runAction {
+                                        val result = request("/api/control/monitoring", "POST", JSONObject().put("enabled", enabled))
+                                        monitoring = result.optBoolean("monitoring")
+                                        message = if (enabled) "Наблюдение включено" else "Наблюдение выключено"
+                                    }
+                                },
+                                enabled = !busy && monitoring != null
+                            )
+                        }
+                        Text("Это вспомогательные сигналы для ручной проверки, а не доказательство нарушений.", color = Muted, fontSize = 12.sp)
+                    }
+                }
+
+                Text("ПОДКЛЮЧЕНИЕ", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS-адрес сервиса Railway") }, singleLine = true)
+                        OutlinedTextField(value = token, onValueChange = { token = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Ключ доступа") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                        Text("Ключ хранится только на этом устройстве. Не отправляй его в чат и не добавляй в GitHub.", color = Muted, fontSize = 11.sp)
+                        OutlinedButton(onClick = { runAction {
+                            val result = request("/api/control/status")
+                            online = result.optString("state", "unknown")
+                            monitoring = result.optBoolean("monitoring")
+                            message = "Подключение успешно"
+                        } }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Rounded.Link, null); Spacer(Modifier.width(8.dp)); Text("Проверить подключение")
+                        }
+                    }
+                }
+
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(message, color = Muted, fontSize = 12.sp)
+                Text("Chatly Guardian Control • 1.0.0", color = Muted.copy(alpha = .65f), fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+            }
+        }
+    }
+}
