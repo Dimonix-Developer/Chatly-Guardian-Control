@@ -48,6 +48,8 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
     var monitoring by remember { mutableStateOf<Boolean?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Укажи адрес Guardian и ключ доступа") }
+    var showCommands by remember { mutableStateOf(false) }
+    var pauseMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     suspend fun request(path: String, method: String = "GET", body: JSONObject? = null): JSONObject =
@@ -150,6 +152,88 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
                         }
                         Text("Это вспомогательные сигналы для ручной проверки, а не доказательство нарушений.", color = Muted, fontSize = 12.sp)
                     }
+                }
+
+                Text("БЫСТРЫЕ ДЕЙСТВИЯ", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box {
+                            Button(onClick = { pauseMenu = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Rounded.Timer, null); Spacer(Modifier.width(8.dp)); Text("Выключить через…")
+                            }
+                            DropdownMenu(expanded = pauseMenu, onDismissRequest = { pauseMenu = false }) {
+                                listOf(5, 10, 30, 60).forEach { minutes ->
+                                    DropdownMenuItem(text = { Text("Пауза на $minutes минут") }, onClick = {
+                                        pauseMenu = false
+                                        runAction {
+                                            request("/api/control/shutdown", "POST", JSONObject().put("minutes", minutes))
+                                            online = "paused"
+                                            message = "Guardian отключён на $minutes мин. Затем подключится автоматически."
+                                        }
+                                    })
+                                }
+                            }
+                        }
+                        OutlinedButton(onClick = { showCommands = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Rounded.Terminal, null); Spacer(Modifier.width(8.dp)); Text("Список команд")
+                        }
+                        OutlinedButton(onClick = { runAction {
+                            request("/api/control/shutdown-now", "POST", JSONObject())
+                            online = "paused"
+                            message = "Guardian отключён. Для запуска выбери «Переподключить» в списке команд."
+                        } }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFB4AB))) {
+                            Icon(Icons.Rounded.PowerSettingsNew, null); Spacer(Modifier.width(8.dp)); Text("Выключить сейчас")
+                        }
+                    }
+                }
+
+                if (showCommands) {
+                    AlertDialog(
+                        onDismissRequest = { showCommands = false },
+                        title = { Text("Команды Guardian") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Нажми на команду — приложение отправит её серверу.", color = Muted, fontSize = 12.sp)
+                                Button(onClick = {
+                                    showCommands = false
+                                    runAction {
+                                        val result = request("/api/control/monitoring", "POST", JSONObject().put("enabled", true))
+                                        monitoring = result.optBoolean("monitoring")
+                                        message = "Наблюдение включено"
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Включить наблюдение") }
+                                OutlinedButton(onClick = {
+                                    showCommands = false
+                                    runAction {
+                                        val result = request("/api/control/monitoring", "POST", JSONObject().put("enabled", false))
+                                        monitoring = result.optBoolean("monitoring")
+                                        message = "Наблюдение выключено"
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Выключить наблюдение") }
+                                OutlinedButton(onClick = {
+                                    showCommands = false
+                                    runAction {
+                                        request("/api/control/reconnect", "POST", JSONObject())
+                                        message = "Команда переподключения отправлена"
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Переподключить Guardian") }
+                                OutlinedButton(onClick = {
+                                    showCommands = false
+                                    runAction {
+                                        val result = request("/api/control/status")
+                                        online = result.optString("state", "unknown")
+                                        monitoring = result.optBoolean("monitoring")
+                                        message = "Статус обновлён"
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Показать статус") }
+                                OutlinedButton(onClick = { showCommands = false; pauseMenu = true },
+                                    modifier = Modifier.fillMaxWidth()) { Text("Выключить на время…") }
+                            }
+                        },
+                        confirmButton = { TextButton(onClick = { showCommands = false }) { Text("Закрыть") } },
+                        containerColor = Panel
+                    )
                 }
 
                 Text("ПОДКЛЮЧЕНИЕ", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
