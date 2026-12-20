@@ -157,6 +157,13 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
                 Text("БЫСТРЫЕ ДЕЙСТВИЯ", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = { runAction {
+                            val result = request("/api/control/reconnect", "POST", JSONObject())
+                            online = result.optString("state", "connecting")
+                            message = "Команда запуска Guardian отправлена"
+                        } }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Включить бота")
+                        }
                         Box {
                             Button(onClick = { pauseMenu = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                                 Icon(Icons.Rounded.Timer, null); Spacer(Modifier.width(8.dp)); Text("Выключить через…")
