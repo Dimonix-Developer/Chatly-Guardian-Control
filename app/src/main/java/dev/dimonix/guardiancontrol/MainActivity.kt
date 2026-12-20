@@ -164,22 +164,8 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
                         } }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Включить бота")
                         }
-                        Box {
-                            Button(onClick = { pauseMenu = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Rounded.Timer, null); Spacer(Modifier.width(8.dp)); Text("Выключить через…")
-                            }
-                            DropdownMenu(expanded = pauseMenu, onDismissRequest = { pauseMenu = false }) {
-                                listOf(5, 10, 30, 60).forEach { minutes ->
-                                    DropdownMenuItem(text = { Text("Пауза на $minutes минут") }, onClick = {
-                                        pauseMenu = false
-                                        runAction {
-                                            request("/api/control/shutdown", "POST", JSONObject().put("minutes", minutes))
-                                            online = "paused"
-                                            message = "Guardian отключён на $minutes мин. Затем подключится автоматически."
-                                        }
-                                    })
-                                }
-                            }
+                        Button(onClick = { pauseMenu = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Rounded.Timer, null); Spacer(Modifier.width(8.dp)); Text("Выключить через…")
                         }
                         OutlinedButton(onClick = { showCommands = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Rounded.Terminal, null); Spacer(Modifier.width(8.dp)); Text("Список команд")
@@ -193,6 +179,36 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
                             Icon(Icons.Rounded.PowerSettingsNew, null); Spacer(Modifier.width(8.dp)); Text("Выключить сейчас")
                         }
                     }
+                }
+
+                if (pauseMenu) {
+                    AlertDialog(
+                        onDismissRequest = { pauseMenu = false },
+                        title = { Text("Пауза Guardian") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Выбери, на сколько минут отключить бота. После паузы он подключится автоматически.", color = Muted, fontSize = 12.sp)
+                                listOf(5, 10, 15, 30, 60, 120).forEach { minutes ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            pauseMenu = false
+                                            runAction {
+                                                val result = request("/api/control/shutdown", "POST", JSONObject().put("minutes", minutes))
+                                                online = result.optString("state", "paused")
+                                                message = "Guardian на паузе $minutes мин. Автоподключение после окончания паузы."
+                                            }
+                                        },
+                                        enabled = !busy,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(if (minutes == 120) "Пауза на 2 часа" else "Пауза на $minutes минут")
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = { TextButton(onClick = { pauseMenu = false }) { Text("Отмена") } },
+                        containerColor = Panel
+                    )
                 }
 
                 if (showCommands) {
