@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GuardianScreen(prefs: android.content.SharedPreferences) {
-    var baseUrl by remember { mutableStateOf(prefs.getString("url", "") ?: "") }
+    var baseUrl by remember { mutableStateOf(prefs.getString("url", "https://chatly-guardian-production.up.railway.app") ?: "https://chatly-guardian-production.up.railway.app") }
     var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
     var online by remember { mutableStateOf<String?>(null) }
     var monitoring by remember { mutableStateOf<Boolean?>(null) }
