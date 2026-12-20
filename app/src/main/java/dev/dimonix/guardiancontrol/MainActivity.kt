@@ -169,7 +169,7 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
                     }
                 }
 
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (busy) LinearProgressIndicator(progress = 0.5f, modifier = Modifier.fillMaxWidth())
                 Text(message, color = Muted, fontSize = 12.sp)
                 Text("Chatly Guardian Control • 1.0.0", color = Muted.copy(alpha = .65f), fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
