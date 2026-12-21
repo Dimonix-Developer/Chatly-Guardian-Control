@@ -58,6 +58,8 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
     var message by remember { mutableStateOf("Укажи адрес Guardian и ключ доступа") }
     var showCommands by remember { mutableStateOf(false) }
     var pauseMenu by remember { mutableStateOf(false) }
+    var confirmStop by remember { mutableStateOf(false) }
+    var lastError by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     suspend fun request(path: String, method: String = "GET", body: JSONObject? = null): JSONObject =
@@ -144,6 +146,7 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
                             val result = request("/api/control/status")
                             online = result.optString("state", "unknown")
                             monitoring = result.optBoolean("monitoring")
+                            lastError = result.optString("lastError", "")
                             message = "Статус обновлён"
                         } }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Rounded.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Обновить статус")
@@ -245,9 +248,15 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = { runAction {
-                            val result = request("/api/control/reconnect", "POST", JSONObject())
-                            online = result.optString("state", "connecting")
-                            message = "Команда запуска Guardian отправлена"
+                            request("/api/control/reconnect", "POST", JSONObject())
+                            online = "connecting"
+                            message = "Запрос отправлен. Проверяю соединение с Minecraft…"
+                            delay(3000)
+                            val status = request("/api/control/status")
+                            online = status.optString("state", "unknown")
+                            monitoring = status.optBoolean("monitoring")
+                            lastError = status.optString("lastError", "")
+                            message = if (online == "online") "Guardian подключён к Minecraft" else "Guardian пока не подключился. Смотри причину ниже."
                         } }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Включить бота")
                         }
@@ -257,15 +266,31 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
                         OutlinedButton(onClick = { showCommands = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Rounded.Terminal, null); Spacer(Modifier.width(8.dp)); Text("Список команд")
                         }
-                        OutlinedButton(onClick = { runAction {
-                            request("/api/control/shutdown-now", "POST", JSONObject())
-                            online = "paused"
-                            message = "Guardian отключён. Для запуска выбери «Переподключить» в списке команд."
-                        } }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                        OutlinedButton(onClick = { confirmStop = true }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFB4AB))) {
                             Icon(Icons.Rounded.PowerSettingsNew, null); Spacer(Modifier.width(8.dp)); Text("Выключить сейчас")
                         }
                     }
+                }
+
+                if (confirmStop) {
+                    AlertDialog(
+                        onDismissRequest = { confirmStop = false },
+                        title = { Text("Выключить Guardian?") },
+                        text = { Text("Бот отключится от Minecraft. Для запуска потребуется нажать «Включить бота».", color = Muted) },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                confirmStop = false
+                                runAction {
+                                    request("/api/control/shutdown-now", "POST", JSONObject())
+                                    online = "paused"
+                                    message = "Guardian отключён вручную."
+                                }
+                            }) { Text("Выключить") }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Отмена") } },
+                        containerColor = Panel
+                    )
                 }
 
                 if (pauseMenu) {
@@ -356,7 +381,8 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
                             val result = request("/api/control/status")
                             online = result.optString("state", "unknown")
                             monitoring = result.optBoolean("monitoring")
-                            message = "Подключение успешно"
+                            lastError = result.optString("lastError", "")
+                            message = if (online == "online") "Связь с Guardian работает" else "Guardian доступен, состояние Minecraft: $online"
                         } }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Rounded.Link, null); Spacer(Modifier.width(8.dp)); Text("Проверить подключение")
                         }
@@ -365,7 +391,10 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
 
                 if (busy) LinearProgressIndicator(progress = 0.5f, modifier = Modifier.fillMaxWidth())
                 Text(message, color = Muted, fontSize = 12.sp)
-                Text("Chatly Guardian Control • 1.0.0", color = Muted.copy(alpha = .65f), fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                if (lastError.isNotBlank()) {
+                    Text("Причина: $lastError", color = Color(0xFFFFB4AB), fontSize = 12.sp)
+                }
+                Text("Chatly Guardian Control • 1.0.1", color = Muted.copy(alpha = .65f), fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
     }
