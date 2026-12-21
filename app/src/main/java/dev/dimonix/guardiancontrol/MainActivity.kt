@@ -49,6 +49,11 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
     var online by remember { mutableStateOf<String?>(null) }
     var monitoring by remember { mutableStateOf<Boolean?>(null) }
     var alerts by remember { mutableStateOf(listOf<JSONObject>()) }
+    var clearedAlertIds by remember { mutableStateOf(prefs.getStringSet("cleared_alert_ids", emptySet())?.toSet() ?: emptySet()) }
+    fun alertKey(alert: JSONObject): String = alert.optString("id").takeIf { it.isNotBlank() } ?: alert.toString()
+    fun visibleAlerts(array: JSONArray): List<JSONObject> =
+        (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            .filterNot { alertKey(it) in clearedAlertIds }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Укажи адрес Guardian и ключ доступа") }
     var showCommands by remember { mutableStateOf(false) }
@@ -85,7 +90,7 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
                 try {
                     val result = request("/api/control/alerts")
                     val array = result.optJSONArray("alerts") ?: JSONArray()
-                    alerts = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                    alerts = visibleAlerts(array)
                 } catch (_: Exception) { }
                 delay(15000)
             }
@@ -180,10 +185,23 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
                         OutlinedButton(onClick = { runAction {
                             val result = request("/api/control/alerts")
                             val array = result.optJSONArray("alerts") ?: JSONArray()
-                            alerts = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                            alerts = visibleAlerts(array)
                             message = "Оповещения обновлены"
                         } }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Rounded.Notifications, null); Spacer(Modifier.width(8.dp)); Text("Обновить оповещения")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val updated = clearedAlertIds + alerts.map { alertKey(it) }
+                                clearedAlertIds = updated
+                                prefs.edit().putStringSet("cleared_alert_ids", updated).apply()
+                                alerts = emptyList()
+                                message = "Оповещения очищены на этом устройстве"
+                            },
+                            enabled = !busy && alerts.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.DeleteSweep, null); Spacer(Modifier.width(8.dp)); Text("Очистить")
                         }
                         if (alerts.isEmpty()) {
                             Text("Пока нет событий. Новые оповещения появятся здесь.", color = Muted, fontSize = 12.sp)
@@ -201,7 +219,7 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
                                                     request("/api/control/alerts/decision", "POST", JSONObject().put("id", alert.optString("id")).put("decision", "accept"))
                                                     val refreshed = request("/api/control/alerts")
                                                     val array = refreshed.optJSONArray("alerts") ?: JSONArray()
-                                                    alerts = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                                                    alerts = visibleAlerts(array)
                                                     message = "Оповещение принято к сведению"
                                                 }
                                             }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Принять") }
@@ -210,7 +228,7 @@ private fun GuardianScreen(prefs: android.content.SharedPreferences) {
                                                     request("/api/control/alerts/decision", "POST", JSONObject().put("id", alert.optString("id")).put("decision", "reject"))
                                                     val refreshed = request("/api/control/alerts")
                                                     val array = refreshed.optJSONArray("alerts") ?: JSONArray()
-                                                    alerts = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                                                    alerts = visibleAlerts(array)
                                                     message = "Оповещение отклонено"
                                                 }
                                             }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Отклонить") }
